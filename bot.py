@@ -12,7 +12,7 @@ from aiogram.types import BotCommand, BotCommandScopeChat
 
 import config
 from admin import setup_routers
-from sender import mark_today_done_if_passed, scheduler_loop
+from sender import mark_today_done_if_passed, redact, scheduler_loop
 from storage import Store
 from weekly_report import init_meta
 
@@ -23,6 +23,13 @@ DEFAULT_CHAT = int(config.CHAT_ID)
 TIMEZONE = ZoneInfo(getattr(config, "TIMEZONE", "Europe/Kyiv"))
 DATA_DIR = os.environ.get("DATA_DIR") or getattr(config, "DATA_DIR", "data")
 DATA_FILE = os.path.join(DATA_DIR, "bot_data.json")
+
+
+class RedactingFormatter(logging.Formatter):
+    """Убирает токены Meta из логов (в том числе из трейсбеков с URL запроса)."""
+
+    def format(self, record: logging.LogRecord) -> str:
+        return redact(super().format(record))
 
 
 async def set_admin_commands(bot: Bot) -> None:
@@ -36,7 +43,9 @@ async def set_admin_commands(bot: Bot) -> None:
 
 
 async def main() -> None:
-    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+    handler = logging.StreamHandler()
+    handler.setFormatter(RedactingFormatter("%(asctime)s %(levelname)s %(name)s: %(message)s"))
+    logging.basicConfig(level=logging.INFO, handlers=[handler])
 
     store = Store(DATA_FILE)
     if not store.exists:

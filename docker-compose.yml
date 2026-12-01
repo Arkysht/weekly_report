@@ -3,6 +3,9 @@ services:
     build: .
     container_name: weekly_report_bot
     restart: unless-stopped
+    # Стандартная сеть Docker, как у старой версии бота: на этом сервере выход
+    # к graph.facebook.com работает из неё, а из отдельной сети проекта — нет.
+    network_mode: "bridge"
     environment:
       - DATA_DIR=/app/data
     volumes:

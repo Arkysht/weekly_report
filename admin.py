@@ -22,7 +22,7 @@ from aiogram.fsm.context import FSMContext
 from aiogram.fsm.state import State, StatesGroup
 from aiogram.types import BufferedInputFile, CallbackQuery, InlineKeyboardButton, InlineKeyboardMarkup, Message
 
-from sender import WEEKDAYS_RU, make_report, next_run, send_account_report, send_all, send_text, target_chat
+from sender import WEEKDAYS_RU, make_report, safe_error, next_run, send_account_report, send_all, send_text, target_chat
 from storage import Store, normalize_account_id, validate_accounts
 from weekly_report import validate_report
 
@@ -495,7 +495,7 @@ async def cb_preview(cb: CallbackQuery, store: Store, default_chat: int) -> None
         text = await make_report(acc)
     except Exception as e:  # noqa: BLE001
         log.exception("preview failed")
-        await status.edit_text(f"❌ Не удалось собрать отчёт «{acc['name']}»: {e}")
+        await status.edit_text(f"❌ Не удалось собрать отчёт «{acc['name']}»: {safe_error(e)}")
         return
     await status.edit_text(f"👁 Предпросмотр — уйдёт в чат {target_chat(acc, default_chat)}:")
     await send_text(cb.bot, cb.message.chat.id, text)
@@ -524,7 +524,7 @@ async def cb_send(cb: CallbackQuery, store: Store, default_chat: int) -> None:
         result = f"✅ Отчёт «{acc['name']}» отправлен в чат {chat_id}."
     except Exception as e:  # noqa: BLE001
         log.exception("send failed")
-        result = f"❌ Не удалось отправить отчёт «{acc['name']}»: {e}"
+        result = f"❌ Не удалось отправить отчёт «{acc['name']}»: {safe_error(e)}"
     text, markup = account_view(acc, default_chat)
     await cb.message.answer(f"{result}\n\n{text}", reply_markup=markup)
 

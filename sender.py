@@ -3,6 +3,7 @@
 import asyncio
 import datetime
 import logging
+import re
 from typing import Any, Dict, List, Optional, Tuple
 from zoneinfo import ZoneInfo
 
@@ -21,6 +22,27 @@ TELEGRAM_LIMIT = 4096
 CATCH_UP_WINDOW = datetime.timedelta(hours=6)
 
 WEEKDAYS_RU = ["понедельник", "вторник", "среда", "четверг", "пятница", "суббота", "воскресенье"]
+
+# Секреты, которые библиотека Meta кладёт в текст ошибок вместе с URL запроса.
+_SECRET_PARAM_RE = re.compile(r"(access_token|appsecret_proof|client_secret|fb_exchange_token)=[^&\s'\"<>)]+", re.I)
+_META_TOKEN_RE = re.compile(r"\bEAA[A-Za-z0-9]{20,}")
+
+
+def redact(text: str) -> str:
+    """Вырезает токены и подписи из текста (ошибки, логи)."""
+    text = _SECRET_PARAM_RE.sub(r"\1=***", text)
+    return _META_TOKEN_RE.sub("EAA***", text)
+
+
+def safe_error(e: BaseException, limit: int = 700) -> str:
+    """Текст ошибки, который безопасно показывать в Telegram: без токенов и не слишком длинный.
+    Сетевые ошибки до Meta заменяются понятным сообщением."""
+    text = redact(str(e))
+    if "graph.facebook.com" in text and ("Max retries exceeded" in text or "NewConnectionError" in text):
+        reason = re.search(r"\[Errno [^\]]+\][^\"')]*", text)
+        return "нет соединения с graph.facebook.com" + (f" ({reason.group(0).strip()})" if reason else "")
+    return text if len(text) <= limit else text[: limit - 1] + "…"
+
 
 # Не даёт запустить две рассылки одновременно (расписание + кнопка «разослать всем»).
 _send_all_lock = asyncio.Lock()
@@ -86,7 +108,7 @@ async def send_all(bot: Bot, store: Store, default_chat: int) -> Tuple[int, List
                 sent += 1
             except Exception as e:  # noqa: BLE001 — один кабинет не должен ронять рассылку
                 log.exception("report failed for %s", acc.get("name"))
-                msg = f"Ошибка при формировании отчёта для {acc.get('name')}: {e}"
+                msg = f"Ошибка при формировании отчёта для {acc.get('name')}: {safe_error(e)}"
                 errors.append(msg)
                 try:
                     await send_text(bot, default_chat, msg)
