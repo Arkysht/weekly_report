@@ -24,7 +24,7 @@ Telegram-бот, який щопонеділка збирає статистик
 weekly_report/
 ├── weekly_report.py               # основний скрипт
 ├── config_example.py              # приклад налаштувань (токени)
-├── accounts_config_example.py     # приклад списку рекламних кабінетів
+├── accounts_config_example.py     # приклад списку кабінетів та індивідуальних шаблонів звітів
 └── requirements.txt
 ```
 
@@ -76,29 +76,33 @@ ACCOUNTS = [
 
 ### 3. Індивідуальні звіти (необов'язково)
 
-Для кабінетів, яким потрібен власний формат, у `weekly_report.py` є словник `EXTENDED_REPORTS`. Ключ — ID кабінету, значення — декларативний опис звіту, без дублювання коду:
+Для кабінетів, яким потрібен власний формат, додайте ключ `"report"` прямо до кабінету в `accounts_config.py`. Його значення — декларативний опис звіту, правити `weekly_report.py` не потрібно:
 
 ```python
-EXTENDED_REPORTS = {
-    "act_1234567890": {
-        "greeting": "Відправляю короткий звіт за {period} ({account_name})\n",
-        "total_spend_line": True,
-        "sections": [
-            {
-                "header": "📩 Повідомлення",
-                "blocks": [
-                    {
-                        "label": "Директ",
-                        "keywords": ["директ", "direct"],       # фільтр кампаній за назвою
-                        "auto_count": None,
-                        "manual_fields": ["Переписки", "Покупки"],  # залишаються порожніми: ____
-                    },
-                ],
-            },
-        ],
-        "currency_override": "$",
+ACCOUNTS = [
+    {
+        "name": "Example Shop",
+        "fb_account_id": "act_1234567890",
+        "report": {
+            "greeting": "Відправляю короткий звіт за {period} ({account_name})\n",
+            "total_spend_line": True,
+            "sections": [
+                {
+                    "header": "📩 Повідомлення",
+                    "blocks": [
+                        {
+                            "label": "Директ",
+                            "keywords": ["директ", "direct"],       # фільтр кампаній за назвою
+                            "auto_count": None,
+                            "manual_fields": ["Переписки", "Покупки"],  # залишаються порожніми: ____
+                        },
+                    ],
+                },
+            ],
+            "currency_override": "$",
+        },
     },
-}
+]
 ```
 
 Основні параметри:
@@ -114,7 +118,7 @@ EXTENDED_REPORTS = {
 | `month_line_template`, `debt_line_template` | Свої рядки для місячних витрат і заборгованості |
 | `currency_override` | Валюта у звіті замість тієї, що повертає API |
 
-Кабінети без запису в `EXTENDED_REPORTS` отримують стандартний звіт.
+Кабінети без ключа `"report"` отримують стандартний звіт.
 
 ## Запуск
 
@@ -151,4 +155,5 @@ python weekly_report.py
 ## Безпека
 
 - Токени та секрети зберігаються лише в `config.py`, який не потрапляє в git.
+- `config.py` та `accounts_config.py` виключені в `.dockerignore`, тож не потрапляють у Docker-образ: вони підключаються через volumes у `docker-compose.yml`.
 - Не публікуйте скріншоти звітів із реальними даними клієнтів.

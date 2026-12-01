@@ -1,0 +1,15 @@
+# Секреты и данные клиентов в образ не попадают — монтируются через volumes в docker-compose.yml
+config.py
+accounts_config.py
+*.json
+
+.git/
+.gitignore
+venv/
+.venv/
+__pycache__/
+*.pyc
+.ruff_cache/
+.vscode/
+*.code-workspace
+.DS_Store

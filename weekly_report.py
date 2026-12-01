@@ -6,13 +6,13 @@ import config
 from accounts_config import ACCOUNTS
 
 from aiogram import Bot
-from aiogram.client.default import DefaultBotProperties
-from aiogram.enums import ParseMode
 
 from facebook_business.api import FacebookAdsApi
 from facebook_business.adobjects.adaccount import AdAccount
 
-bot = Bot(token=config.TELEGRAM_TOKEN, default=DefaultBotProperties(parse_mode=ParseMode.HTML))
+# Без parse_mode: отчёты — простой текст, и символы вроде "&" или "<" в названиях
+# кабинетов/кампаний не ломают отправку (в HTML-режиме Telegram вернул бы 400).
+bot = Bot(token=config.TELEGRAM_TOKEN)
 
 tg_id = config.CHAT_ID
 
@@ -201,130 +201,9 @@ def aggregate_by_category(
 
 # ============================ РАСШИРЕННЫЕ ОТЧЁТЫ (индивидуальные кабинеты) ============================
 
-acc = {item["name"]: item for item in ACCOUNTS} # справочник по именам
-
-EXTENDED_REPORTS: Dict[str, Dict[str, Any]] = {
-    acc["Client C"]["fb_account_id"]: {  # Client C
-        "greeting": "Відправляю короткий звіт з {period} ({account_name})\n",
-        "sections": [
-            {
-                "header": "📉 Ліди",
-                "blocks": [
-                    {"label": "Ліди", "keywords": ["ліди"], "auto_count": "lead_priority", "manual_fields": None},
-                    {"label": "Квіз", "keywords": ["квіз"], "auto_count": "lead_priority", "manual_fields": None},
-                ],
-            },
-        ],
-        "currency_override": "$",
-    },
-    acc["Client A"]["fb_account_id"]: {  # Client A
-        "greeting": "Відправляю короткий звіт з {period} ({account_name})\n",
-        "total_spend_line": True,
-        "sections": [
-            {
-                "header": "📩 Повідомлення",
-                "blocks": [
-                    {
-                        "label": None,
-                        "keywords": ["смс", "sms", "повідом", "директ", "direct", "пов"],
-                        "auto_count": None,
-                        "manual_fields": ["Переписки у Інстаграм", "Покупки", "Ціна продажу", "Сума продаж", "Підписники"],
-                    },
-                ],
-            },
-            {
-                "header": "📉Трафік",
-                "blocks": [
-                    {
-                        "label": None,
-                        "keywords": ["трафік", "traffic"],
-                        "auto_count": None,
-                        "manual_fields": ["Переписки у Інстаграм", "Підписники", "Ціна підписника"],
-                    },
-                ],
-            },
-        ],
-        "currency_override": "$",
-    },
-        acc["Client D"]["fb_account_id"]: {  # Client D
-        "greeting": "Відправляю короткий звіт з {period} ({account_name})\n",
-        "total_spend_line": True,
-        "sections": [
-            {
-                "header": "📩 Повідомлення/Польща🇵🇱",
-                "keywords": ["польш", "польщ"],
-                "blocks": [
-                    {
-                        "label": None,
-                        "keywords": ["польш", "польщ"],
-                        "auto_count": None,
-                        "manual_fields": ["Переписки у Інстаграм", "Ціна смс"],
-                        "manual_note": True,
-                    },
-                ],
-            },
-            {
-                "header": "📩 Повідомлення/Німеччина🇩🇪",
-                "keywords": ["німеччин", "немеч", "герман"],
-                "blocks": [
-                    {
-                        "label": None,
-                        "keywords": ["німеччин", "немеч", "герман"],
-                        "auto_count": None,
-                        "manual_fields": ["Переписки у Інстаграм", "Ціна смс"],
-                        "manual_note": True,
-                    },
-                ],
-            },
-        ],
-        "currency_override": "$",
-    },
-    acc["Client B"]["fb_account_id"]: {  # Client B
-        "greeting": "Відправляю короткий звіт від {period} ({account_name})\n",
-        "spend_label": "Використано бюджету",
-        "sections": [
-            {
-                "header": "📉Повідомлення",
-                "blocks": [
-                    {
-                        "label": "Бьюті",
-                        "keywords": None,
-                        "exclude_keywords": ["barber", "барбер"],
-                        "auto_count": None,
-                        "manual_fields": ["Кількість заявок"],
-                    },
-                    {
-                        "label": "Кератин",
-                        "keywords": ["keratyn", "keratin", "кератин"],
-                        "auto_count": None,
-                        "manual_fields": ["Кількість заявок", "Ціна заявки", "Записів"],
-                    },
-                    {
-                        "label": "Мані",
-                        "keywords": ["mani", "мані", "мани"],
-                        "auto_count": None,
-                        "manual_fields": ["Кількість заявок", "Ціна заявки", "Записів"],
-                    },
-                    {
-                        "label": "Лазер",
-                        "keywords": ["dl", "laser", "лазер", "lp", "лп"],
-                        "auto_count": None,
-                        "manual_fields": ["Кількість заявок", "Ціна заявки", "Записів"],
-                    },
-                    {
-                        "label": "Барбер",
-                        "keywords": ["barber", "барбер"],
-                        "auto_count": None,
-                        "manual_fields": ["Заявки", "Ціна заявки", "Записи", "Ціна клієнта"],
-                    },
-                ],
-            },
-        ],
-        "month_line_template": "Витрачена сума за {month_name} - {amount:,.2f} {currency}",
-        "debt_line_template": "Сума до сплати - {amount:,.2f} {currency}",
-        "currency_override": "zł",
-    },    
-}
+# Индивидуальный шаблон отчёта задаётся прямо у кабинета в accounts_config.py
+# ключом "report" (см. accounts_config_example.py и README). Кабинеты без "report"
+# получают стандартный отчёт (build_report_text).
 
 
 def build_report_from_config(
@@ -336,7 +215,7 @@ def build_report_from_config(
     month_spend: float,
     current_debt: Optional[float],
 ) -> str:
-    """Собирает текст отчёта по декларативному конфигу кабинета (EXTENDED_REPORTS[id])."""
+    """Собирает текст отчёта по декларативному конфигу кабинета (ключ "report" у кабинета в accounts_config.py)."""
     currency = cfg.get("currency_override") or get_account_currency(acc["fb_account_id"])
     period = f"{week_start.strftime('%d.%m')}-{week_end.strftime('%d.%m')}"
     month_name = week_end.strftime("%B")
@@ -451,7 +330,7 @@ def build_report_text(
 
 async def send_weekly_report_for_account(acc: Dict[str, Any]) -> None:
     """Собирает метрики и отправляет отчет по одному рекламному аккаунту.
-    Если аккаунт есть в EXTENDED_REPORTS — используется его индивидуальный сценарий,
+    Если у аккаунта есть ключ "report" — используется его индивидуальный шаблон,
     иначе — стандартный (build_report_text)."""
     fb_account_id = acc["fb_account_id"]
     week_start, week_end = get_last_week_range()
@@ -463,9 +342,10 @@ async def send_weekly_report_for_account(acc: Dict[str, Any]) -> None:
     month_spend = sum_spend_for_period(fb_account_id, month_start, week_end)
     current_debt = get_account_balance(fb_account_id)
 
-    if fb_account_id in EXTENDED_REPORTS:
+    report_cfg = acc.get("report")
+    if report_cfg:
         text = build_report_from_config(
-            acc, EXTENDED_REPORTS[fb_account_id], week_rows,
+            acc, report_cfg, week_rows,
             week_start, week_end, month_spend, current_debt,
         )
     else:

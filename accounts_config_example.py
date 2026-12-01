@@ -1,51 +1,48 @@
+# Скопируйте в accounts_config.py и заполните. accounts_config.py в git не попадает.
+
 from typing import Any, Dict, List
 
 ACCOUNTS: List[Dict[str, Any]] = [
+    # Стандартный отчёт: кампании сами раскладываются по типам
+    # (покупки / повідомлення / ліди) по цели кампании или ключевым словам в названии.
     {
-        "name": "Sushi",
+        "name": "Example Shop",
         "fb_account_id": "act_0000000000000000",
     },
+    # Стандартный отчёт, но результатом считается одно конкретное событие Meta.
     {
-        "name": "Sushi2",
-        "fb_account_id": "act_0000000000000000",
-        # У этого кабинета вместо обычной классификации purchase/message —
-        # своя кастомная конверсия "order_status" (ID 0000000000000000).
-        # "custom_requests_action_type"
-        "custom_requests_action_type": "offsite_conversion.custom.0000000000000000",
+        "name": "Example Studio",
+        "fb_account_id": "act_0000000000000001",
+        "custom_requests_action_type": "onsite_conversion.messaging_conversation_started_7d",
     },
+    # Индивидуальный отчёт: ключ "report" задаёт свой шаблон (все параметры — в README).
     {
-        # Пример: ОДИН рекламный аккаунт, который ведёт рекламу на НЕСКОЛЬКО
-        # услуг сразу (например, эпиляция и барбер) — данные нужно развести
-        # по разным таблицам. Вместо "spreadsheet_id" на верхнем уровне здесь
-        # список "services": каждая услуга ищет СВОИ ключевые слова в названии
-        # кампании (без учёта регистра, срабатывает по любому вхождению) и
-        # пишет только в свою таблицу. Meta запрашивается один раз в день на
-        # этот аккаунт, а не по разу на каждую услугу.
-        #
-        # Кампания, в названии которой не найдётся НИ ОДНОГО из ключевых слов
-        # ни одной услуги, просто не попадёт ни в одну таблицу — это не
-        # логируется отдельно (в отличие от "не удалось определить тип
-        # заявки"), так что периодически стоит проверять в Ads Manager,
-        # что все ваши кампании действительно называются с учётом этих слов.
-        "name": "Barber",
-        "fb_account_id": "act_0000000000000000",
-        "services": [
-            {
-                "name": "Epil",
-                "keywords": ["epil", "laser", "epilacia laserowa", "dl", "l", "depilacia", "depil", "depilacia laserowa"],
-                # можно также указать свои column_map / header_row /
-                # custom_requests_action_type — если не указать, возьмутся
-                # значения по умолчанию (DEFAULT_COLUMN_MAP и т.д.)
-            },
-            {
-                "name": "Barber",
-                "keywords": ["barber", "барбер"],
-            },
-            {
-                "name": "other",
-                "is_catch_all": True,
-            },
-        ],
+        "name": "Example Salon",
+        "fb_account_id": "act_0000000000000002",
+        "report": {
+            "greeting": "Відправляю короткий звіт за {period} ({account_name})\n",
+            "total_spend_line": True,
+            "sections": [
+                {
+                    "header": "📩 Повідомлення",
+                    "blocks": [
+                        {
+                            "label": "Манікюр",
+                            "keywords": ["mani", "манікюр"],  # фильтр кампаний по названию
+                            "auto_count": None,
+                            "manual_fields": ["Переписки", "Записи"],  # выводятся как "Поле: ____"
+                        },
+                        {
+                            "label": "Ліди",
+                            "keywords": ["lead", "ліди"],
+                            "auto_count": "lead_priority",  # посчитать лиды автоматически
+                            "manual_fields": None,
+                        },
+                    ],
+                },
+            ],
+            "currency_override": "$",
+        },
     },
     # ... добавьте остальные кабинеты по аналогии
 ]
