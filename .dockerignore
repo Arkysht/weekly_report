@@ -13,3 +13,5 @@ __pycache__/
 .vscode/
 *.code-workspace
 .DS_Store
+data/
+accounts.json

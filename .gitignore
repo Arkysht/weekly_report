@@ -7,3 +7,6 @@ accounts_config.py
 weekly_report.code-workspace
 .ruff_cache/
 .DS_Store
+data/
+accounts.json
+accounts_before_import.json

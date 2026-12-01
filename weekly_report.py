@@ -1,20 +1,21 @@
-import asyncio
+"""Сборка еженедельных отчётов по рекламным кабинетам Meta Ads.
+
+Модуль только собирает текст отчёта (build_report) и проверяет индивидуальные
+шаблоны (validate_report). Отправкой, расписанием и админкой занимается bot.py.
+Все функции, которые ходят в Meta API, синхронные: из асинхронного кода их
+вызывают через asyncio.to_thread.
+"""
+
 import datetime
 from typing import Dict, Any, List, Optional
-
-import config
-from accounts_config import ACCOUNTS
-
-from aiogram import Bot
 
 from facebook_business.api import FacebookAdsApi
 from facebook_business.adobjects.adaccount import AdAccount
 
-# Без parse_mode: отчёты — простой текст, и символы вроде "&" или "<" в названиях
-# кабинетов/кампаний не ломают отправку (в HTML-режиме Telegram вернул бы 400).
-bot = Bot(token=config.TELEGRAM_TOKEN)
 
-tg_id = config.CHAT_ID
+def init_meta(app_id: str, app_secret: str, access_token: str) -> None:
+    """Инициализирует SDK Meta Marketing API (один раз при старте)."""
+    FacebookAdsApi.init(app_id, app_secret, access_token)
 
 
 # ============================ КЛАССИФИКАЦИЯ КАМПАНИЙ ============================
@@ -201,9 +202,8 @@ def aggregate_by_category(
 
 # ============================ РАСШИРЕННЫЕ ОТЧЁТЫ (индивидуальные кабинеты) ============================
 
-# Индивидуальный шаблон отчёта задаётся прямо у кабинета в accounts_config.py
-# ключом "report" (см. accounts_config_example.py и README). Кабинеты без "report"
-# получают стандартный отчёт (build_report_text).
+# Индивидуальный шаблон отчёта хранится у кабинета ключом "report" (data/bot_data.json,
+# редактируется через админку бота). Кабинеты без "report" получают стандартный отчёт.
 
 
 def build_report_from_config(
@@ -215,7 +215,7 @@ def build_report_from_config(
     month_spend: float,
     current_debt: Optional[float],
 ) -> str:
-    """Собирает текст отчёта по декларативному конфигу кабинета (ключ "report" у кабинета в accounts_config.py)."""
+    """Собирает текст отчёта по декларативному конфигу кабинета (ключ "report" у кабинета)."""
     currency = cfg.get("currency_override") or get_account_currency(acc["fb_account_id"])
     period = f"{week_start.strftime('%d.%m')}-{week_end.strftime('%d.%m')}"
     month_name = week_end.strftime("%B")
@@ -326,12 +326,12 @@ def build_report_text(
     return "\n".join(lines)
 
 
-# ============================ ОТПРАВКА ============================
+# ============================ СБОРКА ОТЧЁТА ПО КАБИНЕТУ ============================
 
-async def send_weekly_report_for_account(acc: Dict[str, Any]) -> None:
-    """Собирает метрики и отправляет отчет по одному рекламному аккаунту.
-    Если у аккаунта есть ключ "report" — используется его индивидуальный шаблон,
-    иначе — стандартный (build_report_text)."""
+def build_report(acc: Dict[str, Any]) -> str:
+    """Запрашивает метрики кабинета в Meta API и собирает текст отчёта за прошлую неделю.
+    Если у кабинета есть ключ "report" — используется его индивидуальный шаблон,
+    иначе — стандартный (build_report_text). Синхронная: ходит в сеть."""
     fb_account_id = acc["fb_account_id"]
     week_start, week_end = get_last_week_range()
     month_start = week_end.replace(day=1)
@@ -344,41 +344,85 @@ async def send_weekly_report_for_account(acc: Dict[str, Any]) -> None:
 
     report_cfg = acc.get("report")
     if report_cfg:
-        text = build_report_from_config(
+        return build_report_from_config(
             acc, report_cfg, week_rows,
             week_start, week_end, month_spend, current_debt,
         )
-    else:
-        currency = get_account_currency(fb_account_id)
-        week_total_spend = sum_spend_from_rows(week_rows)
-        custom_type = acc.get("custom_requests_action_type")
-        week_categories = aggregate_by_category(week_rows, custom_type)
-        text = build_report_text(
-            acc["name"], week_start, week_end, week_total_spend, week_categories,
-            month_spend, currency, current_debt,
-        )
 
-    await bot.send_message(chat_id=tg_id, text=text, disable_web_page_preview=True)
+    currency = get_account_currency(fb_account_id)
+    week_total_spend = sum_spend_from_rows(week_rows)
+    custom_type = acc.get("custom_requests_action_type")
+    week_categories = aggregate_by_category(week_rows, custom_type)
+    return build_report_text(
+        acc["name"], week_start, week_end, week_total_spend, week_categories,
+        month_spend, currency, current_debt,
+    )
 
 
-async def send_all_reports() -> None:
-    """Инициализирует SDK Meta API и запускает отправку отчетов для всех аккаунтов."""
-    FacebookAdsApi.init(config.FB_APP_ID, config.FB_APP_SECRET, config.FB_ACCESS_TOKEN)
-    print(len(ACCOUNTS), [a["name"] for a in ACCOUNTS])
-    for acc in ACCOUNTS:
-        try:
-            await send_weekly_report_for_account(acc)
-        except Exception as e: # noqa: BLE001
-            await bot.send_message(chat_id=tg_id, text=f"Ошибка при формировании отчёта для {acc['name']}: {e}")
+# ============================ ПРОВЕРКА ШАБЛОНА ============================
+
+_REPORT_TEXT_KEYS = ("greeting", "spend_label", "month_line_template", "debt_line_template", "currency_override")
+_BLOCK_LIST_KEYS = ("keywords", "exclude_keywords", "manual_fields")
 
 
-# ============================ ХЕНДЛЕРЫ ============================
+def _is_str_list_or_none(value: Any) -> bool:
+    return value is None or (isinstance(value, list) and all(isinstance(x, str) for x in value))
 
-async def main():
-    try: 
-        await send_all_reports()
-    finally:
-        await bot.session.close()
 
-if __name__ == "__main__":
-    asyncio.run(main())
+def validate_report(cfg: Any) -> List[str]:
+    """Проверяет индивидуальный шаблон отчёта. Возвращает список ошибок (пустой — всё в порядке).
+    Проверяются структура и подстановки в строках, чтобы ошибка всплыла при сохранении,
+    а не в понедельник во время рассылки."""
+    errors: List[str] = []
+    if not isinstance(cfg, dict):
+        return ["шаблон должен быть объектом JSON ({...})"]
+
+    for key in _REPORT_TEXT_KEYS:
+        if key in cfg and cfg[key] is not None and not isinstance(cfg[key], str):
+            errors.append(f"{key}: должна быть строка")
+    if not isinstance(cfg.get("greeting"), str) or not cfg.get("greeting"):
+        errors.append("greeting: обязательная строка приветствия")
+
+    samples = {
+        "greeting": {"period": "01.01-07.01", "account_name": "X"},
+        "month_line_template": {"month_name": "January", "amount": 1.0, "currency": "$", "account_name": "X"},
+        "debt_line_template": {"amount": 1.0, "currency": "$", "account_name": "X"},
+    }
+    for key, kwargs in samples.items():
+        if isinstance(cfg.get(key), str):
+            try:
+                cfg[key].format(**kwargs)
+            except (KeyError, IndexError, ValueError) as e:
+                allowed = ", ".join("{" + k + "}" for k in kwargs)
+                errors.append(f"{key}: ошибка подстановки ({e}); доступно: {allowed}")
+
+    sections = cfg.get("sections")
+    if not isinstance(sections, list) or not sections:
+        errors.append("sections: нужен непустой список секций")
+        return errors
+    for si, section in enumerate(sections, 1):
+        where = f"секция {si}"
+        if not isinstance(section, dict):
+            errors.append(f"{where}: должна быть объектом")
+            continue
+        if not isinstance(section.get("header"), str):
+            errors.append(f"{where}: header должен быть строкой")
+        if not _is_str_list_or_none(section.get("keywords")):
+            errors.append(f"{where}: keywords — список строк или null")
+        blocks = section.get("blocks")
+        if not isinstance(blocks, list) or not blocks:
+            errors.append(f"{where}: нужен непустой список blocks")
+            continue
+        for bi, block in enumerate(blocks, 1):
+            bwhere = f"{where}, блок {bi}"
+            if not isinstance(block, dict):
+                errors.append(f"{bwhere}: должен быть объектом")
+                continue
+            if block.get("label") is not None and not isinstance(block.get("label"), str):
+                errors.append(f"{bwhere}: label — строка или null")
+            for key in _BLOCK_LIST_KEYS:
+                if not _is_str_list_or_none(block.get(key)):
+                    errors.append(f"{bwhere}: {key} — список строк или null")
+            if block.get("auto_count") is not None and not isinstance(block.get("auto_count"), str):
+                errors.append(f"{bwhere}: auto_count — строка или null")
+    return errors

@@ -1,0 +1,41 @@
+[
+  {
+    "name": "Example Shop",
+    "fb_account_id": "act_0000000000000000"
+  },
+  {
+    "name": "Example Studio",
+    "fb_account_id": "act_0000000000000001",
+    "custom_requests_action_type": "onsite_conversion.messaging_conversation_started_7d",
+    "chat_id": -1001234567890,
+    "paused": true
+  },
+  {
+    "name": "Example Salon",
+    "fb_account_id": "act_0000000000000002",
+    "report": {
+      "greeting": "Відправляю короткий звіт за {period} ({account_name})\n",
+      "total_spend_line": true,
+      "sections": [
+        {
+          "header": "📩 Повідомлення",
+          "blocks": [
+            {
+              "label": "Манікюр",
+              "keywords": ["mani", "манікюр"],
+              "auto_count": null,
+              "manual_fields": ["Переписки", "Записи"]
+            },
+            {
+              "label": "Ліди",
+              "keywords": ["lead", "ліди"],
+              "auto_count": "lead_priority",
+              "manual_fields": null
+            }
+          ]
+        }
+      ],
+      "currency_override": "$"
+    }
+  }
+]
