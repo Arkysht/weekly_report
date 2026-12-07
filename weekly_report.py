@@ -34,7 +34,12 @@ MESSAGE_ACTION_TYPE = "onsite_conversion.messaging_conversation_started_7d"
 # Трафик используется только в шаблонах (автоподсчёт «Трафик»), стандартный отчёт его не выделяет.
 TRAFFIC_OBJECTIVES = {"OUTCOME_TRAFFIC"}
 TRAFFIC_KEYWORDS = ["traffic", "трафік", "трафик"]
-TRAFFIC_ACTION_TYPE = "link_click"
+# Автоподсчёт «Трафик»: бюджет кампаний на трафик + пустые строки про подписчиков,
+# которые менеджер заполняет вручную (кликов Meta не считаем).
+TRAFFIC_AUTO_COUNT = "traffic"
+TRAFFIC_MANUAL_LINES = ["Кількість підписників", "Ціна за підписника"]
+# Раньше кнопка «Трафик» сохраняла "link_click"; storage.py переводит такие блоки на "traffic".
+LEGACY_TRAFFIC_AUTO_COUNT = "link_click"
 
 LEAD_ACTION_TYPE_PRIORITY = [
     "lead",
@@ -216,14 +221,13 @@ AUTO_COUNT_CATEGORY = {
     "lead_priority": "leads",
     PURCHASE_ACTION_TYPE: "purchase",
     MESSAGE_ACTION_TYPE: "message",
-    TRAFFIC_ACTION_TYPE: "traffic",
+    TRAFFIC_AUTO_COUNT: "traffic",
 }
 
 AUTO_COUNT_LABELS = {
     "lead_priority": ("Кількість лідів", "Ціна ліда"),
     PURCHASE_ACTION_TYPE: ("Кількість покупок", "Ціна за результат"),
     MESSAGE_ACTION_TYPE: ("Кількість повідомлень", "Ціна за результат"),
-    TRAFFIC_ACTION_TYPE: ("Кількість кліків", "Ціна за клік"),
 }
 
 
@@ -320,6 +324,9 @@ def build_report_from_config(
                 price = spend / count if count else 0
                 lines.append(f"Кількість лідів: {int(count)}")
                 lines.append(f"Ціна ліда: {price:,.2f} {currency}")
+            elif auto_count == TRAFFIC_AUTO_COUNT:
+                for field_name in TRAFFIC_MANUAL_LINES:
+                    lines.append(f"{field_name}: ____")
             elif auto_count:
                 count = sum(get_action_value(r.get("actions"), auto_count) for r in rows)
                 price = spend / count if count else 0

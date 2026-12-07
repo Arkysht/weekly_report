@@ -23,9 +23,9 @@ from aiogram.fsm.state import State, StatesGroup
 from aiogram.types import BufferedInputFile, CallbackQuery, InlineKeyboardButton, InlineKeyboardMarkup, Message
 
 from sender import WEEKDAYS_RU, make_report, safe_error, next_run, send_account_report, send_all, send_text, target_chat
-from storage import Store, normalize_account_id, validate_accounts
+from storage import Store, migrate_account, normalize_account_id, validate_accounts
 from weekly_report import (
-    AUTO_COUNT_CATEGORY, CAMPAIGN_TYPES, MESSAGE_ACTION_TYPE, PURCHASE_ACTION_TYPE, TRAFFIC_ACTION_TYPE,
+    AUTO_COUNT_CATEGORY, CAMPAIGN_TYPES, MESSAGE_ACTION_TYPE, PURCHASE_ACTION_TYPE, TRAFFIC_AUTO_COUNT,
     block_category, validate_report,
 )
 
@@ -326,8 +326,8 @@ def auto_count_str(value: Optional[str]) -> str:
         return "покупки"
     if value == MESSAGE_ACTION_TYPE:
         return "сообщения (начатые переписки)"
-    if value == TRAFFIC_ACTION_TYPE:
-        return "трафик (клики по ссылке)"
+    if value == TRAFFIC_AUTO_COUNT:
+        return "трафик (подписчики и цена — пустые строки, заполняются вручную)"
     return f"своё событие {value}"
 
 
@@ -402,7 +402,7 @@ def block_view(acc: Dict[str, Any], si: int, bi: int) -> Tuple[str, InlineKeyboa
             (f"{'🔘' if ac == MESSAGE_ACTION_TYPE else '⚪️'} Сообщения", f"tac:{p}:msg"),
         ],
         [
-            (f"{'🔘' if ac == TRAFFIC_ACTION_TYPE else '⚪️'} Трафик", f"tac:{p}:traffic"),
+            (f"{'🔘' if ac == TRAFFIC_AUTO_COUNT else '⚪️'} Трафик", f"tac:{p}:traffic"),
             (f"{'🔘' if ac and ac not in AUTO_COUNT_CATEGORY else '⚪️'} Своё событие…", f"tac:{p}:custom"),
         ],
         [("🗑 Удалить блок", f"tbd:{p}")],
@@ -771,7 +771,7 @@ async def cb_auto_count(cb: CallbackQuery, state: FSMContext, store: Store) -> N
         return
     modes = {
         "none": None, "lead": "lead_priority", "purchase": PURCHASE_ACTION_TYPE,
-        "msg": MESSAGE_ACTION_TYPE, "traffic": TRAFFIC_ACTION_TYPE,
+        "msg": MESSAGE_ACTION_TYPE, "traffic": TRAFFIC_AUTO_COUNT,
     }
     if mode not in modes:
         return
@@ -947,6 +947,7 @@ async def on_input(message: Message, state: FSMContext, store: Store, default_ch
                     json_file(acc["report"], f"{safe_filename(acc['name'])}_report_old.json"),
                     caption="Предыдущая версия шаблона.",
                 )
+            migrate_account({"report": payload})
             store.set_field(acc["fb_account_id"], "report", payload)
             await state.clear()
             await message.answer("✅ Шаблон сохранён.")

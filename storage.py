@@ -37,6 +37,22 @@ def clean_account(raw: Dict[str, Any]) -> Dict[str, Any]:
     return {k: copy.deepcopy(raw[k]) for k in ACCOUNT_KEYS if k in raw}
 
 
+def migrate_account(acc: Dict[str, Any]) -> bool:
+    """Обновляет старые форматы шаблона. Возвращает True, если что-то поменялось.
+    Блоки с автоподсчётом "link_click" (старая кнопка «Трафик») -> "traffic"."""
+    from weekly_report import LEGACY_TRAFFIC_AUTO_COUNT, TRAFFIC_AUTO_COUNT
+
+    changed = False
+    report = acc.get("report")
+    if isinstance(report, dict):
+        for section in report.get("sections") or []:
+            for block in (section.get("blocks") or []) if isinstance(section, dict) else []:
+                if isinstance(block, dict) and block.get("auto_count") == LEGACY_TRAFFIC_AUTO_COUNT:
+                    block["auto_count"] = TRAFFIC_AUTO_COUNT
+                    changed = True
+    return changed
+
+
 def validate_accounts(accounts: Any) -> List[str]:
     """Проверяет список кабинетов (для импорта). Пустой список ошибок — всё в порядке."""
     from weekly_report import validate_report
@@ -79,6 +95,9 @@ class Store:
                 data = json.load(f)
             self.accounts = [clean_account(a) for a in data.get("accounts", [])]
             self.settings.update(data.get("settings", {}))
+            migrated = [migrate_account(a) for a in self.accounts]
+            if any(migrated):
+                self.save()
 
     @property
     def exists(self) -> bool:
@@ -128,6 +147,8 @@ class Store:
 
     def replace_all(self, accounts: List[Dict[str, Any]]) -> None:
         self.accounts = [clean_account(a) for a in accounts]
+        for acc in self.accounts:
+            migrate_account(acc)
         self.save()
 
     def export_accounts(self) -> List[Dict[str, Any]]:
