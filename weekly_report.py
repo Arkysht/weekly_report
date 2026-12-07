@@ -206,6 +206,35 @@ def aggregate_by_category(
 # редактируется через админку бота). Кабинеты без "report" получают стандартный отчёт.
 
 
+# Автоподсчёт известного типа -> категория кампаний (см. classify_campaign).
+AUTO_COUNT_CATEGORY = {
+    "lead_priority": "leads",
+    PURCHASE_ACTION_TYPE: "purchase",
+    MESSAGE_ACTION_TYPE: "message",
+}
+
+AUTO_COUNT_LABELS = {
+    "lead_priority": ("Кількість лідів", "Ціна ліда"),
+    PURCHASE_ACTION_TYPE: ("Кількість покупок", "Ціна за результат"),
+    MESSAGE_ACTION_TYPE: ("Кількість повідомлень", "Ціна за результат"),
+}
+
+
+def select_block_rows(rows: List[Dict[str, Any]], block: Dict[str, Any]) -> List[Dict[str, Any]]:
+    """Кампании, которые попадают в блок шаблона.
+    Если ключевые слова не заданы, но включён автоподсчёт лидов/покупок/сообщений,
+    берутся только кампании этого типа — иначе в блок попадал бы бюджет всего кабинета
+    и цена за результат получалась бы завышенной."""
+    result = filter_rows_by_keywords(rows, block.get("keywords"), block.get("exclude_keywords"))
+    category = AUTO_COUNT_CATEGORY.get(block.get("auto_count"))
+    if block.get("keywords") is None and category:
+        result = [
+            r for r in result
+            if classify_campaign(r.get("campaign_name", ""), r.get("objective"), r.get("optimization_goal")) == category
+        ]
+    return result
+
+
 def build_report_from_config(
     acc: Dict[str, Any],
     cfg: Dict[str, Any],
@@ -237,7 +266,7 @@ def build_report_from_config(
 
         lines.append(section["header"])
         for block in section["blocks"]:
-            rows = filter_rows_by_keywords(week_rows, block.get("keywords"))
+            rows = select_block_rows(week_rows, block)
             spend = sum_spend_from_rows(rows)
 
             if block.get("label"):
@@ -257,8 +286,9 @@ def build_report_from_config(
             elif auto_count:
                 count = sum(get_action_value(r.get("actions"), auto_count) for r in rows)
                 price = spend / count if count else 0
-                lines.append(f"Кількість: {int(count)}")
-                lines.append(f"Ціна за результат: {price:,.2f} {currency}")
+                count_label, price_label = AUTO_COUNT_LABELS.get(auto_count, ("Кількість", "Ціна за результат"))
+                lines.append(f"{count_label}: {int(count)}")
+                lines.append(f"{price_label}: {price:,.2f} {currency}")
 
             for field_name in (block.get("manual_fields") or []):
                 lines.append(f"{field_name}: ____")

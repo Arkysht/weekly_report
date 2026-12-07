@@ -115,8 +115,8 @@ python migrate_accounts.py accounts_config.py accounts.json
 |---|---|
 | `greeting` | Вітальний рядок; доступні `{period}` і `{account_name}` |
 | `sections` | Секції звіту із заголовком і блоками; `keywords` у секції — показувати її лише якщо є такі кампанії |
-| `keywords` / `exclude_keywords` | Які кампанії потрапляють у блок (за назвою, без урахування регістру) |
-| `auto_count` | Що рахувати автоматично: `"lead_priority"` або тип події Meta, наприклад `"purchase"` |
+| `keywords` / `exclude_keywords` | Які кампанії потрапляють у блок (за назвою, без урахування регістру). Якщо `keywords` не задані, а `auto_count` — ліди, покупки чи повідомлення, у блок потрапляють усі кампанії цього типу |
+| `auto_count` | Що рахувати автоматично: `"lead_priority"` (ліди), `"purchase"` (покупки), `"onsite_conversion.messaging_conversation_started_7d"` (повідомлення) або інший тип події Meta |
 | `manual_fields` | Поля, які менеджер дописує вручну (`Назва: ____`) |
 | `manual_note` | Порожній рядок для коментаря після блоку |
 | `total_spend_line` | Додати рядок із загальними витратами за тиждень |

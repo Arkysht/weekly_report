@@ -24,7 +24,7 @@ from aiogram.types import BufferedInputFile, CallbackQuery, InlineKeyboardButton
 
 from sender import WEEKDAYS_RU, make_report, safe_error, next_run, send_account_report, send_all, send_text, target_chat
 from storage import Store, normalize_account_id, validate_accounts
-from weekly_report import validate_report
+from weekly_report import AUTO_COUNT_CATEGORY, MESSAGE_ACTION_TYPE, PURCHASE_ACTION_TYPE, validate_report
 
 log = logging.getLogger(__name__)
 
@@ -67,7 +67,8 @@ TEMPLATE_FIELDS: Dict[Tuple[str, str], Tuple[str, str, str]] = {
     ("block", "keywords"): (
         "Ключевые слова кампаний", "list?",
         "Какие кампании попадают в блок (по названию, без учёта регистра). "
-        "Через запятую или по одному в строке. «-» — все кампании.",
+        "Через запятую или по одному в строке. «-» — без фильтра по словам: если включён автоподсчёт "
+        "лидов, покупок или сообщений, берутся все кампании этого типа, иначе — все кампании кабинета.",
     ),
     ("block", "exclude_keywords"): ("Исключить кампании со словами", "list?", "Через запятую. «-» — ничего не исключать."),
     ("block", "manual_fields"): (
@@ -292,7 +293,7 @@ def section_view(acc: Dict[str, Any], si: int) -> Tuple[str, InlineKeyboardMarku
         f"Показывать только если есть кампании со словами: {show(section.get('keywords'))}",
         "",
         "Блоки:",
-    ] + [f"{i + 1}. {b.get('label') or '(без подписи)'} — {show(b.get('keywords')) if b.get('keywords') else 'все кампании'}"
+    ] + [f"{i + 1}. {b.get('label') or '(без подписи)'} — {block_campaigns_str(b)}"
          for i, b in enumerate(section.get("blocks", []))])
     rows = [
         [("✏️ Заголовок", f"te:{a}:{si}:-:header"), ("🔎 Условие показа", f"te:{a}:{si}:-:keywords")],
@@ -306,12 +307,28 @@ def section_view(acc: Dict[str, Any], si: int) -> Tuple[str, InlineKeyboardMarku
     return text, kb(rows)
 
 
+CATEGORY_RU = {"leads": "лиды", "purchase": "покупки", "message": "сообщения"}
+
+
 def auto_count_str(value: Optional[str]) -> str:
     if not value:
         return "нет (только ручные поля)"
     if value == "lead_priority":
-        return "лиды (автоматически)"
-    return f"событие {value}"
+        return "лиды"
+    if value == PURCHASE_ACTION_TYPE:
+        return "покупки"
+    if value == MESSAGE_ACTION_TYPE:
+        return "сообщения (начатые переписки)"
+    return f"своё событие {value}"
+
+
+def block_campaigns_str(block: Dict[str, Any]) -> str:
+    if block.get("keywords"):
+        return "со словами: " + show(block["keywords"])
+    category = AUTO_COUNT_CATEGORY.get(block.get("auto_count"))
+    if category:
+        return f"все кампании с целью «{CATEGORY_RU[category]}»"
+    return "все кампании кабинета"
 
 
 def block_view(acc: Dict[str, Any], si: int, bi: int) -> Tuple[str, InlineKeyboardMarkup]:
@@ -321,7 +338,7 @@ def block_view(acc: Dict[str, Any], si: int, bi: int) -> Tuple[str, InlineKeyboa
     text = "\n".join([
         f"🧱 Секция {si + 1}, блок {bi + 1}",
         f"Подпись: {show(block.get('label'))}",
-        f"Кампании со словами: {show(block.get('keywords')) if block.get('keywords') else 'все кампании'}",
+        f"Кампании: {block_campaigns_str(block)}",
         f"Исключить: {show(block.get('exclude_keywords'))}",
         f"Автоподсчёт: {auto_count_str(block.get('auto_count'))}",
         "Ручные поля: " + ("\n  • " + "\n  • ".join(block["manual_fields"]) if block.get("manual_fields") else "—"),
@@ -337,8 +354,11 @@ def block_view(acc: Dict[str, Any], si: int, bi: int) -> Tuple[str, InlineKeyboa
             (f"{'🔘' if ac == 'lead_priority' else '⚪️'} Лиды", f"tac:{p}:lead"),
         ],
         [
-            (f"{'🔘' if ac == 'purchase' else '⚪️'} Покупки", f"tac:{p}:purchase"),
-            (f"{'🔘' if ac and ac not in ('lead_priority', 'purchase') else '⚪️'} Своё событие…", f"tac:{p}:custom"),
+            (f"{'🔘' if ac == PURCHASE_ACTION_TYPE else '⚪️'} Покупки", f"tac:{p}:purchase"),
+            (f"{'🔘' if ac == MESSAGE_ACTION_TYPE else '⚪️'} Сообщения", f"tac:{p}:msg"),
+        ],
+        [
+            (f"{'🔘' if ac and ac not in AUTO_COUNT_CATEGORY else '⚪️'} Своё событие…", f"tac:{p}:custom"),
         ],
         [("🗑 Удалить блок", f"tbd:{p}")],
         [("⬅️ Секция", f"ts:{a}:{si}")],
@@ -700,7 +720,10 @@ async def cb_auto_count(cb: CallbackQuery, state: FSMContext, store: Store) -> N
         await state.update_data(target="tpl", acc_id=acc_id, si=si, bi=bi, field="auto_count")
         await render(cb, f"✏️ {title}\nСейчас: {show(block.get('auto_count'))}\n\n{hint}\n\nНапишите тип события:", CANCEL_KB)
         return
-    block["auto_count"] = {"none": None, "lead": "lead_priority", "purchase": "purchase"}[mode]
+    modes = {"none": None, "lead": "lead_priority", "purchase": PURCHASE_ACTION_TYPE, "msg": MESSAGE_ACTION_TYPE}
+    if mode not in modes:
+        return
+    block["auto_count"] = modes[mode]
     store.save()
     await render(cb, *block_view(acc, int(si), int(bi)))
 
