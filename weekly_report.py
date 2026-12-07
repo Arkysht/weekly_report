@@ -347,7 +347,7 @@ def build_report_from_config(
     lines.append(month_line.format(month_name=month_name, amount=month_spend, currency=currency, account_name=acc["name"]))
 
     if current_debt is not None:
-        debt_line = cfg.get("debt_line_template", "Баланс до оплати - {currency}{amount:,.2f}")
+        debt_line = cfg.get("debt_line_template") or "Баланс до оплати - {amount:,.2f} {currency}"
         lines.append(debt_line.format(amount=current_debt, currency=currency, account_name=acc["name"]))
 
     return "\n".join(lines)
