@@ -60,7 +60,7 @@ TEMPLATE_FIELDS: Dict[Tuple[str, str], Tuple[str, str, str]] = {
     ("root", "debt_line_template"): (
         "Строка задолженности", "text?", "Доступно {amount:,.2f}, {currency}. «-» — стандартная строка.",
     ),
-    ("section", "header"): ("Заголовок секции", "text", ""),
+    ("section", "header"): ("Заголовок секции", "text?", "«-» — без заголовка: блоки секции пойдут сразу."),
     ("section", "keywords"): (
         "Условие показа секции", "list?",
         "Секция выводится, только если есть кампании с этими словами в названии. "
@@ -245,6 +245,10 @@ def account_view(acc: Dict[str, Any], default_chat: int) -> Tuple[str, InlineKey
     return "\n".join(lines), kb(rows)
 
 
+def section_title(section: Dict[str, Any], limit: int = 40) -> str:
+    return short(section.get("header") or "(без заголовка)", limit)
+
+
 def template_view(acc: Dict[str, Any]) -> Tuple[str, InlineKeyboardMarkup]:
     a = acc["fb_account_id"]
     report = acc.get("report")
@@ -270,7 +274,7 @@ def template_view(acc: Dict[str, Any]) -> Tuple[str, InlineKeyboardMarkup]:
         f"Строка задолженности: {'своя' if report.get('debt_line_template') else 'стандартная'}",
         "",
         "Секции:",
-    ] + [f"{i + 1}. {short(s.get('header', ''))}" for i, s in enumerate(report.get("sections", []))])
+    ] + [f"{i + 1}. {section_title(s)}" for i, s in enumerate(report.get("sections", []))])
     rows = [
         [("✏️ Приветствие", f"te:{a}:-:-:greeting"), ("💱 Валюта", f"te:{a}:-:-:currency_override")],
         [(f"{'✅' if report.get('total_spend_line') else '⬜️'} Строка общего бюджета", f"tt:{a}:-:-:total_spend_line")],
@@ -278,7 +282,7 @@ def template_view(acc: Dict[str, Any]) -> Tuple[str, InlineKeyboardMarkup]:
         [("✏️ Строка за месяц", f"te:{a}:-:-:month_line_template"), ("✏️ Строка долга", f"te:{a}:-:-:debt_line_template")],
     ]
     for i, s in enumerate(report.get("sections", [])):
-        rows.append([(f"📂 {i + 1}. {short(s.get('header', ''), 30)}", f"ts:{a}:{i}")])
+        rows.append([(f"📂 {i + 1}. {section_title(s, 30)}", f"ts:{a}:{i}")])
     rows += [
         [("➕ Секция", f"tsa:{a}"), ("👁 Предпросмотр", f"ap:{a}")],
         [("📥 Выгрузить JSON", f"tx:{a}"), ("📤 Загрузить JSON", f"ti:{a}")],
@@ -292,7 +296,7 @@ def section_view(acc: Dict[str, Any], si: int) -> Tuple[str, InlineKeyboardMarku
     a = acc["fb_account_id"]
     section = acc["report"]["sections"][si]
     text = "\n".join([
-        f"📂 Секция {si + 1}: {section.get('header', '')}",
+        f"📂 Секция {si + 1}: {section.get('header') or '(без заголовка)'}",
         f"Показывать только если есть кампании со словами: {show(section.get('keywords'))}",
         "",
         "Блоки:",

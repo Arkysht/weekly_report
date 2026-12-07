@@ -300,7 +300,8 @@ def build_report_from_config(
             if not section_rows:
                 continue
 
-        lines.append(section["header"])
+        if section.get("header"):  # заголовок необязателен: без него блоки идут сразу
+            lines.append(section["header"])
         for block in section["blocks"]:
             rows = select_block_rows(week_rows, block)
             spend = sum_spend_from_rows(rows)
@@ -471,8 +472,8 @@ def validate_report(cfg: Any) -> List[str]:
         if not isinstance(section, dict):
             errors.append(f"{where}: должна быть объектом")
             continue
-        if not isinstance(section.get("header"), str):
-            errors.append(f"{where}: header должен быть строкой")
+        if section.get("header") is not None and not isinstance(section.get("header"), str):
+            errors.append(f"{where}: header должен быть строкой или null")
         if not _is_str_list_or_none(section.get("keywords")):
             errors.append(f"{where}: keywords — список строк или null")
         blocks = section.get("blocks")
