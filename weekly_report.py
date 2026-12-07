@@ -31,6 +31,11 @@ LEAD_OBJECTIVES = {"OUTCOME_LEADS"}
 
 PURCHASE_ACTION_TYPE = "purchase"
 MESSAGE_ACTION_TYPE = "onsite_conversion.messaging_conversation_started_7d"
+# Трафик используется только в шаблонах (автоподсчёт «Трафик»), стандартный отчёт его не выделяет.
+TRAFFIC_OBJECTIVES = {"OUTCOME_TRAFFIC"}
+TRAFFIC_KEYWORDS = ["traffic", "трафік", "трафик"]
+TRAFFIC_ACTION_TYPE = "link_click"
+
 LEAD_ACTION_TYPE_PRIORITY = [
     "lead",
     "onsite_conversion.lead_grouped",
@@ -211,27 +216,58 @@ AUTO_COUNT_CATEGORY = {
     "lead_priority": "leads",
     PURCHASE_ACTION_TYPE: "purchase",
     MESSAGE_ACTION_TYPE: "message",
+    TRAFFIC_ACTION_TYPE: "traffic",
 }
 
 AUTO_COUNT_LABELS = {
     "lead_priority": ("Кількість лідів", "Ціна ліда"),
     PURCHASE_ACTION_TYPE: ("Кількість покупок", "Ціна за результат"),
     MESSAGE_ACTION_TYPE: ("Кількість повідомлень", "Ціна за результат"),
+    TRAFFIC_ACTION_TYPE: ("Кількість кліків", "Ціна за клік"),
 }
 
 
+def is_traffic_campaign(row: Dict[str, Any]) -> bool:
+    """Кампания на трафик: цель OUTCOME_TRAFFIC или «трафик» в названии."""
+    if row.get("objective") in TRAFFIC_OBJECTIVES:
+        return True
+    name = (row.get("campaign_name") or "").lower()
+    return any(kw in name for kw in TRAFFIC_KEYWORDS)
+
+
+def campaign_category(row: Dict[str, Any], category: str) -> bool:
+    """Относится ли кампания к категории автоподсчёта блока."""
+    if category == "traffic":
+        return is_traffic_campaign(row)
+    return classify_campaign(row.get("campaign_name", ""), row.get("objective"), row.get("optimization_goal")) == category
+
+
+# Значения поля блока "campaign_type" (какие кампании брать в блок).
+# Нет поля / "auto" — по автоподсчёту (см. select_block_rows), "all" — все кампании.
+CAMPAIGN_TYPES = ("auto", "all", "leads", "purchase", "message", "traffic")
+
+
+def block_category(block: Dict[str, Any]) -> Optional[str]:
+    """Категория кампаний, по которой фильтруется блок, или None — без фильтра по типу.
+    "auto": если ключевые слова не заданы, но включён автоподсчёт лидов/покупок/сообщений/
+    трафика, берутся только кампании этого типа — иначе в блок попадал бы бюджет всего
+    кабинета и цена за результат получалась бы завышенной."""
+    campaign_type = block.get("campaign_type") or "auto"
+    if campaign_type == "all":
+        return None
+    if campaign_type != "auto":
+        return campaign_type
+    if block.get("keywords") is None:
+        return AUTO_COUNT_CATEGORY.get(block.get("auto_count"))
+    return None
+
+
 def select_block_rows(rows: List[Dict[str, Any]], block: Dict[str, Any]) -> List[Dict[str, Any]]:
-    """Кампании, которые попадают в блок шаблона.
-    Если ключевые слова не заданы, но включён автоподсчёт лидов/покупок/сообщений,
-    берутся только кампании этого типа — иначе в блок попадал бы бюджет всего кабинета
-    и цена за результат получалась бы завышенной."""
+    """Кампании, которые попадают в блок шаблона: по ключевым словам и/или по типу кампании."""
     result = filter_rows_by_keywords(rows, block.get("keywords"), block.get("exclude_keywords"))
-    category = AUTO_COUNT_CATEGORY.get(block.get("auto_count"))
-    if block.get("keywords") is None and category:
-        result = [
-            r for r in result
-            if classify_campaign(r.get("campaign_name", ""), r.get("objective"), r.get("optimization_goal")) == category
-        ]
+    category = block_category(block)
+    if category:
+        result = [r for r in result if campaign_category(r, category)]
     return result
 
 
@@ -455,4 +491,6 @@ def validate_report(cfg: Any) -> List[str]:
                     errors.append(f"{bwhere}: {key} — список строк или null")
             if block.get("auto_count") is not None and not isinstance(block.get("auto_count"), str):
                 errors.append(f"{bwhere}: auto_count — строка или null")
+            if block.get("campaign_type") is not None and block.get("campaign_type") not in CAMPAIGN_TYPES:
+                errors.append(f"{bwhere}: campaign_type — одно из {', '.join(CAMPAIGN_TYPES)}")
     return errors

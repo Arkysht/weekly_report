@@ -24,7 +24,10 @@ from aiogram.types import BufferedInputFile, CallbackQuery, InlineKeyboardButton
 
 from sender import WEEKDAYS_RU, make_report, safe_error, next_run, send_account_report, send_all, send_text, target_chat
 from storage import Store, normalize_account_id, validate_accounts
-from weekly_report import AUTO_COUNT_CATEGORY, MESSAGE_ACTION_TYPE, PURCHASE_ACTION_TYPE, validate_report
+from weekly_report import (
+    AUTO_COUNT_CATEGORY, CAMPAIGN_TYPES, MESSAGE_ACTION_TYPE, PURCHASE_ACTION_TYPE, TRAFFIC_ACTION_TYPE,
+    block_category, validate_report,
+)
 
 log = logging.getLogger(__name__)
 
@@ -68,7 +71,7 @@ TEMPLATE_FIELDS: Dict[Tuple[str, str], Tuple[str, str, str]] = {
         "Ключевые слова кампаний", "list?",
         "Какие кампании попадают в блок (по названию, без учёта регистра). "
         "Через запятую или по одному в строке. «-» — без фильтра по словам: если включён автоподсчёт "
-        "лидов, покупок или сообщений, берутся все кампании этого типа, иначе — все кампании кабинета.",
+        "лидов, покупок, сообщений или трафика, берутся все кампании этого типа, иначе — все кампании кабинета.",
     ),
     ("block", "exclude_keywords"): ("Исключить кампании со словами", "list?", "Через запятую. «-» — ничего не исключать."),
     ("block", "manual_fields"): (
@@ -307,7 +310,7 @@ def section_view(acc: Dict[str, Any], si: int) -> Tuple[str, InlineKeyboardMarku
     return text, kb(rows)
 
 
-CATEGORY_RU = {"leads": "лиды", "purchase": "покупки", "message": "сообщения"}
+CATEGORY_RU = {"leads": "лиды", "purchase": "покупки", "message": "сообщения", "traffic": "трафик"}
 
 
 def auto_count_str(value: Optional[str]) -> str:
@@ -319,16 +322,52 @@ def auto_count_str(value: Optional[str]) -> str:
         return "покупки"
     if value == MESSAGE_ACTION_TYPE:
         return "сообщения (начатые переписки)"
+    if value == TRAFFIC_ACTION_TYPE:
+        return "трафик (клики по ссылке)"
     return f"своё событие {value}"
 
 
+CAMPAIGN_TYPE_BUTTONS = [
+    ("auto", "Авто (по автоподсчёту)"),
+    ("all", "Все кампании"),
+    ("purchase", "Покупки"),
+    ("leads", "Лиды"),
+    ("message", "Сообщения"),
+    ("traffic", "Трафик"),
+]
+
+
 def block_campaigns_str(block: Dict[str, Any]) -> str:
+    category = block_category(block)
     if block.get("keywords"):
-        return "со словами: " + show(block["keywords"])
-    category = AUTO_COUNT_CATEGORY.get(block.get("auto_count"))
+        text = "со словами: " + show(block["keywords"])
+        return text + (f"; только с целью «{CATEGORY_RU[category]}»" if category else "")
     if category:
         return f"все кампании с целью «{CATEGORY_RU[category]}»"
     return "все кампании кабинета"
+
+
+def campaign_type_view(acc: Dict[str, Any], si: int, bi: int) -> Tuple[str, InlineKeyboardMarkup]:
+    a = acc["fb_account_id"]
+    block = acc["report"]["sections"][si]["blocks"][bi]
+    p = f"{a}:{si}:{bi}"
+    current = block.get("campaign_type") or "auto"
+    text = (
+        f"🎯 Какие кампании брать в блок {bi + 1}\n"
+        f"Сейчас: {block_campaigns_str(block)}\n\n"
+        "• Авто — тип берётся из автоподсчёта (лиды, покупки, сообщения, трафик), "
+        "а при своём событии или без автоподсчёта — все кампании.\n"
+        "• Покупки / Лиды / Сообщения / Трафик — только кампании с такой целью "
+        "(удобно, если считаете своё событие, например кастомную конверсию).\n"
+        "• Все кампании — весь кабинет.\n\n"
+        "Если заданы ключевые слова, тип применяется вместе с ними."
+    )
+    rows = [
+        [(f"{'🔘' if current == ct else '⚪️'} {label}", f"tcs:{p}:{ct}")]
+        for ct, label in CAMPAIGN_TYPE_BUTTONS
+    ]
+    rows.append([("⬅️ Блок", f"tb:{p}")])
+    return text, kb(rows)
 
 
 def block_view(acc: Dict[str, Any], si: int, bi: int) -> Tuple[str, InlineKeyboardMarkup]:
@@ -349,6 +388,7 @@ def block_view(acc: Dict[str, Any], si: int, bi: int) -> Tuple[str, InlineKeyboa
         [("✏️ Подпись", f"te:{p}:label"), ("🔎 Ключевые слова", f"te:{p}:keywords")],
         [("🚫 Исключить слова", f"te:{p}:exclude_keywords"), ("📝 Ручные поля", f"te:{p}:manual_fields")],
         [(f"{'✅' if block.get('manual_note') else '⬜️'} Строка для комментария", f"tt:{p}:manual_note")],
+        [("🎯 Какие кампании брать", f"tct:{p}")],
         [
             (f"{'🔘' if not ac else '⚪️'} Без автоподсчёта", f"tac:{p}:none"),
             (f"{'🔘' if ac == 'lead_priority' else '⚪️'} Лиды", f"tac:{p}:lead"),
@@ -358,6 +398,7 @@ def block_view(acc: Dict[str, Any], si: int, bi: int) -> Tuple[str, InlineKeyboa
             (f"{'🔘' if ac == MESSAGE_ACTION_TYPE else '⚪️'} Сообщения", f"tac:{p}:msg"),
         ],
         [
+            (f"{'🔘' if ac == TRAFFIC_ACTION_TYPE else '⚪️'} Трафик", f"tac:{p}:traffic"),
             (f"{'🔘' if ac and ac not in AUTO_COUNT_CATEGORY else '⚪️'} Своё событие…", f"tac:{p}:custom"),
         ],
         [("🗑 Удалить блок", f"tbd:{p}")],
@@ -718,12 +759,44 @@ async def cb_auto_count(cb: CallbackQuery, state: FSMContext, store: Store) -> N
         title, _, hint = TEMPLATE_FIELDS[("block", "auto_count")]
         await state.set_state(Input.value)
         await state.update_data(target="tpl", acc_id=acc_id, si=si, bi=bi, field="auto_count")
-        await render(cb, f"✏️ {title}\nСейчас: {show(block.get('auto_count'))}\n\n{hint}\n\nНапишите тип события:", CANCEL_KB)
+        own = acc.get("custom_requests_action_type")
+        own_hint = f"\n\nУ кабинета настроено событие: {own}\nОтправьте «+», чтобы использовать его." if own else ""
+        await render(
+            cb, f"✏️ {title}\nСейчас: {show(block.get('auto_count'))}\n\n{hint}{own_hint}\n\nНапишите тип события:", CANCEL_KB
+        )
         return
-    modes = {"none": None, "lead": "lead_priority", "purchase": PURCHASE_ACTION_TYPE, "msg": MESSAGE_ACTION_TYPE}
+    modes = {
+        "none": None, "lead": "lead_priority", "purchase": PURCHASE_ACTION_TYPE,
+        "msg": MESSAGE_ACTION_TYPE, "traffic": TRAFFIC_ACTION_TYPE,
+    }
     if mode not in modes:
         return
     block["auto_count"] = modes[mode]
+    store.save()
+    await render(cb, *block_view(acc, int(si), int(bi)))
+
+
+@router.callback_query(F.data.startswith("tct:"))
+async def cb_campaign_type_menu(cb: CallbackQuery, store: Store) -> None:
+    _, acc_id, si, bi = cb.data.split(":")
+    acc = await get_acc(cb, store, acc_id)
+    if acc and tpl_target(acc, si, bi)[0] == "block":
+        await render(cb, *campaign_type_view(acc, int(si), int(bi)))
+
+
+@router.callback_query(F.data.startswith("tcs:"))
+async def cb_campaign_type_set(cb: CallbackQuery, store: Store) -> None:
+    _, acc_id, si, bi, campaign_type = cb.data.split(":")
+    acc = await get_acc(cb, store, acc_id)
+    if not acc or campaign_type not in CAMPAIGN_TYPES:
+        return
+    level, block = tpl_target(acc, si, bi)
+    if level != "block" or block is None:
+        return
+    if campaign_type == "auto":
+        block.pop("campaign_type", None)
+    else:
+        block["campaign_type"] = campaign_type
     store.save()
     await render(cb, *block_view(acc, int(si), int(bi)))
 
@@ -971,6 +1044,8 @@ async def on_input(message: Message, state: FSMContext, store: Store, default_ch
             await message.answer("Этот элемент шаблона уже не существует.")
             return
         kind = meta[1]
+        if field == "auto_count" and text == "+" and acc.get("custom_requests_action_type"):
+            text = acc["custom_requests_action_type"]
         if text == CLEAR and kind.endswith("?"):
             new_value: Any = None
         elif kind.startswith("list"):
